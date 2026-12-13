@@ -1,0 +1,20 @@
+__pycache__/
+*.py[cod]
+.venv/
+.ipynb_checkpoints/
+.DS_Store
+
+# Data, weights and run outputs are never committed
+data/
+runs/
+output/
+output_kfold/
+*.pt
+*.pth
+*.onnx
+*.npy
+*.dcm
+*.bmp
+*.csv
+*.log
+.env

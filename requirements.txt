@@ -1,0 +1,11 @@
+# Install torch and torchvision for your CUDA version first: https://pytorch.org/
+ultralytics==8.3.229
+sahi==0.11.36
+ensemble-boxes
+pycocotools
+opencv-python==4.8.0.76
+numpy==1.26.4
+pandas==2.0.3
+Pillow
+PyYAML==6.0.3
+tqdm==4.67.1
