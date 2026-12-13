@@ -1,37 +1,58 @@
-# Small Object Detection in Aerial Images
+# Small Object Detection in Drone Images
 
 English | [繁體中文](README.zh-TW.md)
 
-Vehicle and person detection in drone footage, tested at a location the model has never seen. YOLOv8n with a P2 head and CBAM scores 0.77 mAP50 on its training locations but only 0.18 at the new one. Enlarging slices of the image finds many more small objects there, at the cost of more false detections.
+Cars and people are tiny in drone images, and a detector misses most of them at a place it was not trained on. I cut each image into slices and enlarge them before detection. At a new location, this finds 52 of every 100 objects instead of 37, but more of the detections are wrong.
 
-PyTorch · 2025, retrained and analysed in 2026
+![The same road without and with enlarged slices](assets/enlarged_slices.jpg)
 
-## 1. Data
+This road is one of the clearest examples. The table shows the result over the whole test location. Image: AI CUP 2022, see [Data source](#data-source).
 
-| Class | Boxes | Share | Median size, training | Median size, validation |
-|---|---|---|---|---|
-| car | 23,275 | 70% | 28 px | 22 px |
-| motorcycle | 5,348 | 16% | 17 px | 8 px |
-| person | 3,363 | 10% | 13 px | 8 px |
-| hov | 1,345 | 4% | 35 px | 26 px |
+| At the new location | Whole image | Enlarged slices |
+|---|---|---|
+| Objects found (recall) | 37% | **52%** |
+| Detections that are correct (precision) | **72%** | 46% |
 
-Size is the square root of the box area at 1280 px input. The class `hov` covers trucks, buses and excavators.
+YOLOv8 · PyTorch · 2025, retrained and analysed in 2026
 
-The 950 images are video frames with shuffled file names, so a random split puts the same parking lot in training and validation. `src/locations.py` matches SIFT features between frames and finds seven filming locations. I hold out one location that contains all four classes.
+## 1. Problem
+
+The model scores 0.77 mAP50 at the places it was trained on, but only 0.18 at a new place.
+
+A random split hides this. The 950 images are video frames with shuffled file names, so the same parking lot ends up in both training and validation. I match SIFT features between frames to find the seven filming locations, then keep one location out of training.
 
 ![Frames per filming location](assets/split.svg)
 
+The objects at the new location are also smaller:
+
+| Class | Boxes | Median size, training | Median size, new location |
+|---|---|---|---|
+| car | 23,275 | 28 px | 22 px |
+| motorcycle | 5,348 | 17 px | 8 px |
+| person | 3,363 | 13 px | 8 px |
+| hov (trucks, buses, excavators) | 1,345 | 35 px | 26 px |
+
+Size is the square root of the box area at 1280 px input.
+
 ## 2. Method
 
-The model is YOLOv8n with CBAM attention after each backbone stage, trained at 1280 px. Images with rare classes are repeated up to five times, which turns 756 images into a list of 2,259. I compare three choices:
+**Enlarged slices.** The image is cut into overlapping 640 px slices, and each slice is resized to 1280 px. Objects become three times larger than in the whole image. The boxes from the slices are then merged with those from the whole image. This happens only at prediction time, so the model is not retrained.
 
-- **COCO weights** or training from scratch. The added layers shift the layer numbers, so `src/train.py` copies the 16 matching pretrained layers in order.
-- **P2 head**, an extra stride-4 detection level for small objects. Everything else stays the same.
-- **Enlarged slices.** At prediction time, the image is cut into overlapping 640 px slices, each resized to 1280 px. Objects become three times larger than in the whole image. The boxes are merged with those from the whole image.
+**Model.** YOLOv8n with CBAM attention, trained at 1280 px. Images with rare classes are repeated up to five times.
 
-The code also has CoordAttention, training on slices, and box fusion of three models. These models have not been trained on the new split, so they are not compared here.
+I also tested two changes to the model: starting from COCO weights, and adding a P2 head, which is an extra detection level for small objects.
 
 ## 3. Results
+
+**Enlarging helps the small objects.** For objects of 8–16 px, recall rises from 0.06 to 0.36. Objects of 32 px or more do not gain.
+
+![Change in recall from the P2 level and from enlarged slices](assets/ablation.svg)
+
+Enlarging finds more objects in 117 of the 192 images that contain objects, the same number in 68, and fewer in 7.
+
+**The P2 head and COCO weights make little difference at the new location.** P2 does help on the training images, but the gain does not carry over to a new place.
+
+All five combinations:
 
 | Weights | P2 | Prediction | mAP50 | mAP50-95 | Recall | Precision |
 |---|---|---|---|---|---|---|
@@ -41,37 +62,27 @@ The code also has CoordAttention, training on slices, and box fusion of three mo
 | COCO | No | Enlarged slices | 0.20 | 0.060 | 0.51 | 0.41 |
 | COCO | Yes | Enlarged slices | **0.22** | 0.066 | **0.52** | 0.46 |
 
-Scores use the COCO API on the 194 validation images. Recall and precision use a confidence of 0.25.
+Scores use the COCO API on the 194 validation images. Recall and precision use a confidence of 0.25. The first table compares the COCO model with P2, without and with slices.
 
-![Change in recall from the P2 level and from enlarged slices](assets/ablation.svg)
-
-**Enlarging helps small objects.** Recall for 8–16 px objects rises from 0.06 to 0.36, while objects of 32 px or more do not gain. Precision falls from 0.72 to 0.46, so mAP50-95 stays the same.
-
-**P2 does not help at the new location.** It does help on the training images, where recall for 8–16 px objects is 0.53 with P2 and 0.44 without. The gain does not carry over to a new place.
-
-**COCO weights train faster but end level.** The best epoch comes at 38 instead of 87, and the final score is only 0.006 higher. With one run each, this is too small to call an improvement.
-
-![The same road without and with enlarged slices](assets/enlarged_slices.jpg)
-
-This is one of the clearest examples, not a typical one. Enlarging finds more objects in 117 of the 192 validation images that contain objects, the same number in 68, and fewer in 7. Image: AI CUP 2022, see [Data source](#data-source).
-
-## 4. Error analysis
+## 4. Why objects are still missed
 
 ![Recall at training locations and at the new location](assets/error_analysis.svg)
 
-The figure uses the model with COCO weights and P2, on whole images.
+This figure uses the COCO model with P2 on whole images.
 
-**Size.** Objects at the new location are smaller, and half of the people and motorcycles there are under 8 px. Size is not the full explanation: for cars of 16–24 px, recall is 0.93 on the training images and 0.51 at the new location.
-
-**Variety.** Large `hov` objects (32 px or more) fall from 0.97 to 0.12, while cars of the same size only fall from 0.99 to 0.92. In 100 random `hov` crops from training, about a quarter show the same excavator or the same white truck, and none shows a coach. At the new location, about a quarter of 56 crops are parked coaches. Repeating images balances the number of boxes but does not add new vehicles.
-
-**Type of miss.** 71% of the `hov` objects and 90% of the motorcycles at the new location have no detection near them. Only 13% of the `hov` objects are detected as a car.
+- **Many objects are too small.** Half of the people and motorcycles at the new location are under 8 px.
+- **Size is not the only reason.** For cars of the same size (16–24 px), recall is 0.93 on the training images and 0.51 at the new location.
+- **Training has too few kinds of trucks and buses.** Recall for large `hov` objects falls from 0.97 to 0.12. Many training examples show the same excavator or white truck, and 100 random crops contain no coach. The new location has many parked coaches.
+- **Trucks, buses and motorcycles are mostly not seen at all.** 71% of the `hov` objects and 90% of the motorcycles have no detection near them. Only 13% of the `hov` objects are detected as a car.
 
 ## 5. Limitations
 
-There is only one held-out location, the best epoch was chosen on it, and each model was trained once. The comparison with the training images also includes ordinary overfitting, not only the change of place.
+- There is only one held-out location, and the best epoch was chosen on it.
+- Each model was trained once, so small differences in the table may be chance.
+- Enlarging adds false detections, and mAP50-95 does not improve.
+- The gap between training images and the new location also includes ordinary overfitting.
 
-Next steps are to hold out each location in turn and to add more varied trucks and buses, for example from a public aerial dataset.
+Next steps are to hold out each location in turn and to add more kinds of trucks and buses.
 
 ## Usage
 
@@ -86,6 +97,8 @@ python main.py evaluate -c yolov8_cbam_coco         # scores, with and without s
 ```
 
 The images are not included. They go in `data/train/images/` as `img0001.png`, with labels in `data/train/gt/img0001.txt`, one `class,x_min,y_min,width,height` per line.
+
+The other configs and `fuse.py` are earlier experiments that were not trained on this split.
 
 ## Data source
 
